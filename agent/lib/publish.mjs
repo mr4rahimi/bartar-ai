@@ -33,6 +33,7 @@ export function gitPush() {
 }
 
 const NEWS_DIR = 'src/content/news';
+const PENDING_DIRS = [NEWS_DIR, 'src/content/weekly'];
 const git = (...a) => execFileSync('git', a, { cwd: ROOT, stdio: 'pipe', encoding: 'utf8' });
 
 /**
@@ -67,12 +68,12 @@ export function build() {
   }
 }
 
-/** همه‌ی خبرهای کامیت‌نشده (تازه، ویرایش‌شده، قرنطینه‌شده یا مانده از اجرای شکست‌خورده) را کامیت می‌کند */
+/** همه‌ی خبرها و جمع‌بندی‌های هفتگی کامیت‌نشده (تازه، ویرایش‌شده، قرنطینه‌شده یا مانده از اجرای شکست‌خورده) را کامیت می‌کند */
 export function commitPendingNews(message) {
   if (!CONFIG.gitPush) return;
   try {
-    if (!git('status', '--porcelain', '--', NEWS_DIR).trim()) return;
-    git('add', '--', NEWS_DIR);
+    if (!git('status', '--porcelain', '--', ...PENDING_DIRS).trim()) return;
+    git('add', '--', ...PENDING_DIRS);
     git('-c', 'user.name=Bartar AI Agent', '-c', 'user.email=agent@ai.bartar-repairer.com', 'commit', '-q', '-m', message);
     log('گیت: خبرهای مانده کامیت شد');
   } catch (e) { log('git commit خطا:', (e.stderr || e.message).slice(0, 300)); }
