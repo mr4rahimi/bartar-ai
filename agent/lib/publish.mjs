@@ -1,5 +1,7 @@
 /** گام‌های بعد از نوشتن خبر: گیت ← بیلد ← دیپلوی ← IndexNow */
 import { execSync, execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CONFIG, ROOT } from './config.mjs';
 import { log } from './log.mjs';
 
@@ -30,10 +32,50 @@ export function gitPush() {
   } catch (e) { log('⚠ git push ناموفق (کامیت محلی ماند):', (e.stderr || e.message).slice(0, 300)); }
 }
 
+const NEWS_DIR = 'src/content/news';
+const git = (...a) => execFileSync('git', a, { cwd: ROOT, stdio: 'pipe', encoding: 'utf8' });
+
+/**
+ * بیلد با خودترمیمی: اگر گارد postbuild صفحه‌ی یک خبر مشخص را رد کند، فقط همان خبر draft: true می‌شود
+ * و دوباره بیلد می‌شود؛ یک خبر خراب دیگر جلوی انتشار بقیه را نمی‌گیرد (۲۰۲۶-۱۱-۲۴ تا ۳۰: ۶ روز توقف).
+ * خبرهای قرنطینه‌شده برگردانده می‌شوند تا در گزارش بیایند. خطای غیرخبری همچنان پرتاب می‌شود.
+ */
 export function build() {
-  log('بیلد…');
-  const out = sh('npm run build');
-  log(out.split('\n').filter((l) => /postbuild|page\(s\) built|error/i.test(l)).join(' | '));
+  const quarantined = [];
+  for (let attempt = 0; ; attempt++) {
+    log('بیلد…');
+    try {
+      const out = sh('npm run build');
+      log(out.split('\n').filter((l) => /postbuild|page\(s\) built|error/i.test(l)).join(' | '));
+      return quarantined;
+    } catch (e) {
+      const text = `${e.stdout ?? ''}\n${e.stderr ?? ''}\n${e.message ?? ''}`;
+      const bad = [...new Set([...text.matchAll(/^\s*- \/news\/([a-z0-9-]+)\/index\.html: (.+)$/gm)].map((m) => `${m[1]}\t${m[2]}`))];
+      const slugs = [...new Set(bad.map((b) => b.split('\t')[0]))].filter((s) => !quarantined.some((q) => q.slug === s));
+      if (attempt >= 3 || !slugs.length) throw e;
+      for (const slug of slugs) {
+        const file = join(ROOT, NEWS_DIR, `${slug}.md`);
+        if (!existsSync(file)) throw e;
+        const md = readFileSync(file, 'utf8');
+        const fixed = /^draft:.*$/m.test(md) ? md.replace(/^draft:.*$/m, 'draft: true') : md.replace(/^---\n/, '---\ndraft: true\n');
+        writeFileSync(file, fixed);
+        const why = bad.filter((b) => b.startsWith(slug + '\t')).map((b) => b.split('\t')[1]).join('؛ ');
+        quarantined.push({ slug, why });
+        log(`⚠ قرنطینه (draft: true): ${slug} — ${why}`);
+      }
+    }
+  }
+}
+
+/** همه‌ی خبرهای کامیت‌نشده (تازه، ویرایش‌شده، قرنطینه‌شده یا مانده از اجرای شکست‌خورده) را کامیت می‌کند */
+export function commitPendingNews(message) {
+  if (!CONFIG.gitPush) return;
+  try {
+    if (!git('status', '--porcelain', '--', NEWS_DIR).trim()) return;
+    git('add', '--', NEWS_DIR);
+    git('-c', 'user.name=Bartar AI Agent', '-c', 'user.email=agent@ai.bartar-repairer.com', 'commit', '-q', '-m', message);
+    log('گیت: خبرهای مانده کامیت شد');
+  } catch (e) { log('git commit خطا:', (e.stderr || e.message).slice(0, 300)); }
 }
 
 export function deploy() {

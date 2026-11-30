@@ -141,4 +141,6 @@ agent/state/             (در گیت نیست) seen.json، runs.jsonl، agent.l
 | خبر تکراری منتشر شد | `draft: true` + بررسی `event` در لاگ؛ در صورت تکرار، آستانه‌ی شباهت در `run.mjs` |
 | خبر اشتباه | فایل را اصلاح و `updatedDate` بگذارید، یا `draft: true` |
 | بیلد با postbuild شکست | پیام خطا صفحه و دلیل را می‌گوید (title، description، canonical، h1، JSON-LD) |
+| «⚠ قرنطینه (draft: true)» در لاگ | خبری گارد سئو را شکست و خودکار پنهان شد تا بقیه منتشر شوند؛ فایل را اصلاح و `draft` را بردارید (نشانی عوض نشود) |
+| سایت چند ساعت خبر تازه ندارد | `tail runs.jsonl`: اگر `published` پر است ولی `errors` بیلد دارد، مشکل بیلد است نه منابع/مدل |
 | مدل خطای ۴۰۱ | کلید GapGPT در `.env`؛ `npm run agent:models` |

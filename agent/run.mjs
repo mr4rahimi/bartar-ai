@@ -23,7 +23,7 @@ import { fetchAll, canonicalUrl } from './lib/feeds.mjs';
 import { extract } from './lib/extract.mjs';
 import { loadSeen, saveSeen, publishedNews, writeMarkdown, lock } from './lib/store.mjs';
 import { cleanFa, persianRatio, wordCount, slugify, similarity, tehranDay } from './lib/text.mjs';
-import { gitPull, gitCommit, gitPush, build, deploy, indexNow } from './lib/publish.mjs';
+import { gitPull, gitCommit, gitPush, build, deploy, indexNow, commitPendingNews } from './lib/publish.mjs';
 import { costOf, monthSpend, topWrittenToday } from './lib/pricing.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? true]; }));
@@ -221,9 +221,10 @@ try {
 
   // ── ۵. انتشار ────────────────────────────────
   if (written.length && !args['no-build']) {
-    build(); // اگر گارد postbuild بشکند، همین‌جا خطا می‌دهد و چیزی منتشر/پوش نمی‌شود
+    const quarantined = build(); // خبری که گارد postbuild را بشکند draft می‌شود؛ خطای غیرخبری همین‌جا متوقف می‌کند
+    report.quarantined = quarantined;
     deploy();
-    await indexNow(written.map((w) => `/news/${w.slug}/`));
+    await indexNow(written.filter((w) => !quarantined.some((q) => q.slug === w.slug)).map((w) => `/news/${w.slug}/`));
     gitCommit(`news: ${written.length} خبر تازه\n\n${written.map((w) => `- ${w.title}`).join('\n')}`, written.map((w) => w.file));
   }
 } catch (e) {
@@ -231,8 +232,10 @@ try {
 } finally {
   // بدون خبر تازه هم بیلد تازه: «۲ ساعت پیش»ها و پنجره‌ی ۴۸ ساعته‌ی news-sitemap به‌روز بمانند
   if (!DRY && !args['no-build'] && report.published.length === 0) {
-    try { build(); deploy(); } catch (e) { report.errors.push(`refresh: ${e.message}`); log('بیلد تازه‌سازی خطا:', String(e.message).slice(0, 300)); }
+    try { report.quarantined = build(); deploy(); } catch (e) { report.errors.push(`refresh: ${e.message}`); log('بیلد تازه‌سازی خطا:', String(e.message).slice(0, 300)); }
   }
+  // خبرهایی که اجرای قبلی نوشت ولی کامیت نشد (مثلاً بیلد شکست) یا الان قرنطینه شدند
+  if (!DRY && !args['no-build']) commitPendingNews('news: همگام سازی خبرهای مانده');
   gitPush(); // اگر کامیتی از اجرای قبل پوش نشده بود
   report.seconds = Math.round((Date.now() - started) / 1000);
   report.usage = usage;
@@ -246,7 +249,7 @@ function validate(o) {
   const p = [];
   if (!o || typeof o !== 'object') return ['خروجی JSON نیست'];
   const title = String(o.title ?? ''), desc = String(o.description ?? ''), body = String(o.body ?? '');
-  if ([...title].length < 20 || [...title].length > 90) p.push(`طول title ${[...title].length} (باید ۲۰ تا ۷۰)`);
+  if ([...title].length < 20 || [...title].length > 80) p.push(`طول title ${[...title].length} (باید ۲۰ تا ۸۰؛ با پسوند سایت زیر ۹۵ گارد سئو)`);
   if ([...desc].length < 90 || [...desc].length > 200) p.push(`طول description ${[...desc].length} (باید ۱۳۰ تا ۱۶۰)`);
   if (wordCount(body) < 220) p.push(`body کوتاه است (${wordCount(body)} کلمه)`);
   if (persianRatio(body) < 0.6) p.push('body به اندازه‌ی کافی فارسی نیست');
